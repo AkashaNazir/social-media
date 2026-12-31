@@ -1,0 +1,72 @@
+name: Auto-poster scheduler
+
+on:
+  workflow_dispatch:
+  # Exact-time triggers are added for each approved post, for example:
+  # schedule:
+  #   - cron: "0 13 5 1 *"   # 2027-01-05 18:00 Asia/Karachi (13:00 UTC)
+  # No recurring polling: the workflow only runs at the queued post times.
+
+concurrency:
+  group: auto-poster-scheduler
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish-due-posts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the queue
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Publish due posts
+        env:
+          META_API_VERSION: v27.0
+          FB_PAGE_ID: "1440305545831335"
+          IG_USER_ID: "17841444016038570"
+          PAGE_ACCESS_TOKEN: ${{ secrets.PAGE_ACCESS_TOKEN }}
+          MEDIA_HOST: github
+          GITHUB_REPO: AkashaNazir/social-media
+          GITHUB_BRANCH: main
+          GITHUB_MEDIA_DIR: social-media
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TIMEZONE: Asia/Karachi
+          IG_VIDEO_MODE: auto
+          LATE_WINDOW_MINUTES: "120"
+          MAX_ATTEMPTS: "3"
+          RETRY_DELAY_MINUTES: "5"
+          SCHEDULER_INTERVAL_SECONDS: "60"
+        run: |
+          if [ -z "$PAGE_ACCESS_TOKEN" ]; then
+            echo "PAGE_ACCESS_TOKEN repository secret is not set; skipping."
+            exit 0
+          fi
+          python poster.py due
+
+      - name: Save post state
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ ! -d .state ]; then
+            echo "No .state directory; nothing to save."
+            exit 0
+          fi
+          git add -A .state
+          if git diff --cached --quiet; then
+            echo "No state changes."
+            exit 0
+          fi
+          git commit -m "Update post state [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main
